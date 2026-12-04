@@ -365,3 +365,19 @@ td .state-chip, .state-chip {
   .home-hero h1 { font-size: 24px; }
   #gate-slider { width: 130px; }
 }
+
+/* 验收区域 D：练习小样 */
+.ribbon-green { background: linear-gradient(90deg, #2f6f4e, #4c9a6a); box-shadow: 0 2px 8px rgba(47, 111, 78, .3); }
+.mini-controls {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0 10px;
+}
+.mini-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }
+.mini-profile-wrap { min-width: 0; }
+.mini-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.mini-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mini-attribution {
+  background: #f3f7f4; border: 1px solid var(--line); border-left: 4px solid #7c2d12;
+  border-radius: 8px; padding: 10px 12px; font-size: 12.6px; line-height: 1.65; color: var(--ink-soft);
+}
+.mini-attribution b { color: var(--teal); }
+@media (max-width: 1080px) { .mini-grid { grid-template-columns: 1fr; } }

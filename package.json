@@ -6,10 +6,11 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check js/wetland-core.js && node --check js/reference-profile.js && node --check js/ecology-app.js && node --check tools/serve.mjs",
+    "check": "node --check js/wetland-hydrology.js && node --check js/wetland-flood.js && node --check js/wetland-habitat.js && node --check js/wetland-core.js && node --check js/reference-profile.js && node --check js/ecology-app.js && node --check tools/serve.mjs",
     "build:scenario": "node tools/build-scenario-bundle.mjs",
     "build:reference": "node tools/build-reference.mjs",
-    "tune": "node tools/tune.mjs"
+    "tune": "node tools/tune.mjs",
+    "build:mini": "node tools/build-mini.mjs && node tools/annotate-mini.mjs"
   },
   "engines": {
     "node": ">=18"

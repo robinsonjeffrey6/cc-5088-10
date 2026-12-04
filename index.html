@@ -16,7 +16,7 @@
     <header class="home-hero">
       <h1>湿地水位项目：蓄洪容量 × 植被耐淹阈值的联动关卡</h1>
       <p>把<b>上游湿地</b>（3 块）与<b>低洼草甸</b>（3 块）缩到少量 6 个地块，在同一地形上用连续水量账核对降雨、储水、容量溢流、侧向交换、蒸发与闸板出流；淹水时长驱动植被状态切换，逐季剖面解释“后续季节哪片植被先恢复”。</p>
-      <p>核心仿真 <code>js/wetland-core.js</code> 同时被浏览器视图与 Node 自动化断言共用；另有刻意独立编写的粗模型 <code>js/reference-profile.js</code> 为区域积水剖面提供独立参照。</p>
+      <p>核心仿真已拆成三层：水量推进 <code>js/wetland-hydrology.js</code>、洪水计时 <code>js/wetland-flood.js</code>、栖地响应 <code>js/wetland-habitat.js</code>，由门面 <code>js/wetland-core.js</code> 按季节边界统一提交。三层同时被浏览器视图与 Node 自动化断言共用；另有刻意独立编写的粗模型 <code>js/reference-profile.js</code> 为区域积水剖面提供独立参照。</p>
       <div class="hero-actions">
         <a class="hero-btn primary" href="ecology.html">进入生态关卡视图 →</a>
         <a class="hero-btn ghost" href="ecology.html#accept-profile">直接看验收区域 A · 区域积水剖面</a>
@@ -51,6 +51,7 @@
           <li><a class="accept-map-link" href="ecology.html#accept-profile">验收区域 A · 区域积水剖面</a>（<code>#accept-profile</code>）：六地块沿程床面阶梯、水体、蓄洪容量线、各地块耐淹阈值线、独立参照虚线、逐季标签与读数表。</li>
           <li><a class="accept-map-link" href="ecology.html#accept-ledger">验收区域 C · 连续水量账</a>（<code>#accept-ledger</code>）：降雨/蒸发/闸排/漫溢/期末储量卡片、逐日记账与日残差、闭合徽标。</li>
           <li><a class="accept-map-link" href="ecology.html#accept-habitat">逐季栖地条件回看</a>（<code>#accept-habitat</code>）：阈值、超阈天数、植被状态/切换/恢复日与事件时间轴。</li>
+          <li><a class="accept-map-link" href="ecology.html#accept-mini">验收区域 D · 练习小样</a>（<code>#accept-mini</code>）：两块同床面盆地终点水位相同、淹水历程不同；同一场雨后的蓄水差异可逐项归因到 A 的植被替换，另有“撤销改渠重演”与“载入旧存档做短涨水”按钮。</li>
           <li><a class="accept-map-link" href="ecology.html#accept-compare">验收区域 B · 并排核对</a>（<code>#accept-compare</code>）：练习场景单因素对照（只改 <code>gate.opening</code>）与短雨/长雨对照按钮。</li>
           <li>左侧“地形与地块视图”中的<b>出口闸板</b>随“拉动闸板”滑块与剧情自动拉闸同步升降，且开度进入真实水量计算。</li>
         </ul>
@@ -63,7 +64,10 @@
 # 等价于 node --test tests/*.test.mjs</div>
         <ul>
           <li><code>tests/wetland.test.mjs</code>：12 组仿真断言——场景结构、七组运行逐日水量账与全局恒等式、d11 上下游同日过阈、d12 溢流点切段与链式传导、淹水计时三方一致、恢复顺序、短涨退潮、短/长雨对照、单因素 gate 对照、两种求解器等价、独立参照与黄金 JSON 同源、三个手算迷你用例。</li>
-          <li><code>tests/project-contract.test.mjs</code>：3 项契约断言——首页说明、ecology.html 验收标记/脚本装载/控件 id、交付文件齐备。<b>整套 <code>npm test</code> 共 15 项，当前 15/15 通过。</b></li>
+          <li><code>tests/layered.test.mjs</code>：10 组分层断言——三层互不越权、洪水计时与剖面重算一致、季节边界按根系存活提交下季蓄水、旧季节存档保留未成熟浸泡计时、小样同终点水位/异淹水历程、同场雨差异归因、撤销改渠可重演、<b>同一输入下新旧接口逐季剖面一致</b>、根系失活缩容后的溢流上下游交换手算、小样产物可复算。</li>
+          <li><code>tests/project-contract.test.mjs</code>：4 项契约断言——首页说明、ecology.html 验收标记/脚本装载/控件 id、首页与分层模块同步记录、交付文件齐备。<b>整套 <code>npm test</code> 共 26 项，当前 26/26 通过。</b></li>
+          <li>小样可重建：<div class="code-block">npm run build:mini
+# 生成 scenarios/mini-equal-level.json 与人工标注 scenarios/mini-equal-level-annotations.json</div>原始材料来自 <code>wetland-meadow</code> 的 <code>mw_c</code> / <code>uw_a</code> 真实地块参数，构建脚本只做抬平床面与闸板 k 标定。</li>
           <li>诊断输出：<div class="code-block">node tools/tune.mjs</div> 打印剧情逐日剖面、练习对照、短涨退潮与求解器一致性。</li>
         </ul>
       </div>

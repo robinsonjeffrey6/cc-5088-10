@@ -1,6 +1,11 @@
 /*!
  * WetlandCore — 湿地水位联动仿真核心（无依赖，浏览器 <script> 与 Node require 共用）
  *
+ * 结构（本轮拆分为三层，本文件只做门面/编排）：
+ *   js/wetland-hydrology.js — 水量推进：降雨/蒸发/闸板/侧向交换/容量溢流与连续水量账
+ *   js/wetland-flood.js     — 洪水计时：各地块连续受淹时段（只读水深）
+ *   js/wetland-habitat.js   — 栖地响应：植被状态机、根系存活、季节边界提交下季蓄水
+ *
  * 模型约定：
  *  - 6 个（或任意链式）地块，每块有床面高程 bed(m)、面积 area(m²)、蓄洪容量水深 capDepth(m)。
  *  - 水量状态为体积 V(m³)，水深 h = V / area，水面高程 eta = bed + h。
@@ -9,78 +14,48 @@
  *      地块间溢流 spill（容量以上，定向）与侧向连通 seep（水面差驱动，双向）。
  *  - 内部通量（spill/seep）只在地块间转移，全局水量账：
  *      V_end = V_start + rainIn - evapOut - gateOut - overtopOut
- *  - 植被按“超耐淹水深的连续天数”做状态切换：
- *      good → stress（h > tolDepth）→ switched（连续超阈天数 >= tolDays）
+ *  - 洪水系统交出“连续受淹天数”，栖地系统只依据该时段做状态切换：
+ *      good → stress（连续超阈）→ switched（连续超阈天数 >= tolDays）
  *      退水后 → recovering（累计 regrowDays 个适宜日）→ good（记录 recoveredDay）
+ *  - 季节边界由栖地系统按根系是否存活提交 storageFactor，水量系统据此算下季有效容量；
+ *    默认 capacityFeedback=false，保持历史标定不变，可在场景 vegetationDynamics 中开启。
+ *
+ * 兼容层：本文件保留 1.0.0 的对外接口（run/advanceDay/summarize/takeSnapshot/profilePoints 等），
+ * 因此旧测试、旧黄金参照与旧季节存档可原样继续使用。
  */
 (function (global, factory) {
-  const api = factory();
+  const api = factory(
+    typeof require === 'function' ? require('./wetland-hydrology.js') : (global && global.WetlandHydrology),
+    typeof require === 'function' ? require('./wetland-flood.js') : (global && global.WetlandFlood),
+    typeof require === 'function' ? require('./wetland-habitat.js') : (global && global.WetlandHabitat)
+  );
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (global) global.WetlandCore = api;
-})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function (Hydrology, Flood, Habitat) {
   'use strict';
 
-  const VERSION = '1.0.0';
-  const EPS = 1e-10;
+  if (!Hydrology || !Flood || !Habitat) {
+    throw new Error('WetlandCore: 缺少拆分模块（需先装载 wetland-hydrology / wetland-flood / wetland-habitat）');
+  }
+
+  const VERSION = '1.1.0';
+  const EPS = Hydrology.EPS;
+
+  const findCell = Hydrology.findCell;
+  const capVolume = Hydrology.capVolume;
 
   function deepClone(value) {
     return JSON.parse(JSON.stringify(value));
   }
 
-  function findCell(sc, id) {
-    const cell = sc.cells.find((c) => c.id === id);
-    if (!cell) throw new Error('WetlandCore: 未知地块 id=' + id);
-    return cell;
-  }
-
-  function capVolume(cell) {
-    return cell.area * cell.capDepth;
-  }
-
-  function totalVolume(state) {
-    let sum = 0;
-    for (const id of Object.keys(state.V)) sum += state.V[id];
-    return sum;
-  }
-
-  function seasonDaysOf(sc) {
-    return (sc.time && sc.time.seasonDays) || 30;
-  }
-
-  function horizonDaysOf(sc) {
-    return (sc.time && sc.time.horizonDays) || 120;
-  }
-
-  function seasonLabel(sc, seasonNo) {
-    const labels = sc.time && sc.time.seasonLabels;
-    if (Array.isArray(labels) && labels[seasonNo - 1]) return labels[seasonNo - 1];
-    return '第' + seasonNo + '季';
-  }
-
-  function planOf(sc, planId) {
-    const id = planId || (sc.forcing && sc.forcing.activePlan);
-    const plan = sc.forcing && sc.forcing.rainPlans && sc.forcing.rainPlans[id];
-    if (!plan) throw new Error('WetlandCore: 未知雨型 planId=' + id);
-    return plan;
-  }
-
-  function rainMmAt(sc, planId, day) {
-    const segments = planOf(sc, planId).segments || [];
-    for (const seg of segments) {
-      if (day >= seg.start && day < seg.end) return Number(seg.mmPerDay) || 0;
-    }
-    return 0;
-  }
-
-  function evapMmAt(sc, day) {
-    const e = sc.forcing && sc.forcing.evapMmPerDay;
-    if (Array.isArray(e)) return Number(e[Math.min(day, e.length - 1)]) || 0;
-    if (e && typeof e === 'object') {
-      const seasonNo = Math.floor(day / seasonDaysOf(sc)) + 1;
-      return Number(e['s' + seasonNo] != null ? e['s' + seasonNo] : e.default) || 0;
-    }
-    return Number(e) || 0;
-  }
+  const totalVolume = Hydrology.totalVolume;
+  const seasonDaysOf = Hydrology.seasonDaysOf;
+  const horizonDaysOf = Hydrology.horizonDaysOf;
+  const seasonLabel = Hydrology.seasonLabel;
+  const planOf = Hydrology.planOf;
+  const rainMmAt = Hydrology.rainMmAt;
+  const rainMmAtCell = Hydrology.rainMmAtCell;
+  const evapMmAt = Hydrology.evapMmAt;
 
   /** 按点路径写入，例如 gate.opening = 1 */
   function applyPath(target, path, value) {
@@ -107,22 +82,13 @@
   function createInitialState(sc) {
     const V = {};
     const veg = {};
+    const flood = {};
+    const storageFactors = {};
     for (const c of sc.cells) {
       V[c.id] = 0;
-      veg[c.id] = {
-        state: 'good', // good | stress | switched | recovering
-        floodDays: 0, // 当前连续超阈天数
-        episodeMaxFlood: 0,
-        dryDays: 0,
-        maxDepth: 0,
-        firstOverDay: null,
-        crossAboveDay: null,
-        recedeDay: null,
-        switchedDay: null,
-        recoverStartDay: null,
-        recoveredDay: null,
-        switchCount: 0
-      };
+      veg[c.id] = Habitat.createVegState();
+      flood[c.id] = Flood.emptyTrack();
+      storageFactors[c.id] = 1;
     }
     const spillFlux = {};
     const seepFlux = {};
@@ -136,6 +102,10 @@
       gateOpening: Number((sc.gate && sc.gate.opening) || 0),
       solverMode: (sc.solver && sc.solver.mode) || 'step',
       veg,
+      flood,
+      storageFactors,
+      seasonStorageLog: [],
+      archiveDay: null,
       ledger: {
         rainIn: 0,
         evapOut: 0,
@@ -152,135 +122,20 @@
     };
   }
 
-  function gateRatePerDay(sc, opening, depth) {
-    const g = sc.gate || {};
-    return Number(opening || 0) * Number(g.k || 0) * Math.sqrt(Math.max(depth, 0));
-  }
-
-  /** 容量以上的定向溢流（填-溢桶），沿边数组顺序做多遍扫描保证链式传导，全部记账且守恒 */
-  function cascadeSpill(state, sc, rec) {
-    const edges = sc.edges || [];
-    let moved = true;
-    let passes = 0;
-    while (moved && passes < sc.cells.length + 3) {
-      moved = false;
-      passes += 1;
-      for (const e of edges) {
-        if (e.kind !== 'spill' && e.kind !== 'spill-out') continue;
-        const donor = findCell(sc, e.from);
-        const cap = capVolume(donor);
-        const excess = state.V[donor.id] - cap;
-        if (excess > EPS) {
-          const amt = excess;
-          state.V[donor.id] = cap;
-          if (e.to === 'OUT') {
-            state.ledger.overtopOut += amt;
-            rec.overtopOutVol += amt;
-          } else {
-            const receiver = findCell(sc, e.to);
-            state.V[receiver.id] += amt;
-          }
-          rec.spillFlux[e.id] = (rec.spillFlux[e.id] || 0) + amt;
-          state.ledger.spillGross += amt;
-          moved = true;
-        }
-      }
-    }
-  }
-
   function pushEvent(state, type, payload) {
     const evt = Object.assign({ day: state.day, type }, payload);
     state.events.push(evt);
     return evt;
   }
 
-  /** 植被状态机：淹水时长控制切换，退水后按恢复天数回到健康 */
-  function updateVegetation(state, sc, rec) {
-    for (const c of sc.cells) {
-      const h = state.V[c.id] / c.area;
-      const v = state.veg[c.id];
-      const veg = c.vegetation || {};
-      const tolDepth = Number(veg.tolDepth != null ? veg.tolDepth : Infinity);
-      const tolDays = Number(veg.tolDays || Infinity);
-      const regrowDays = Number(veg.regrowDays || 7);
-      const over = h > tolDepth + EPS;
-
-      rec.depths[c.id] = h;
-      rec.volumes[c.id] = state.V[c.id];
-
-      if (over) {
-        v.maxDepth = Math.max(v.maxDepth, h);
-        if (v.firstOverDay === null) {
-          v.firstOverDay = state.day;
-          v.crossAboveDay = state.day;
-          pushEvent(state, 'threshold-cross', {
-            cell: c.id, name: c.name, depth: h, tolDepth,
-            zone: c.zone
-          });
-          rec.events.push({ type: 'threshold-cross', cell: c.id, depth: h });
-        }
-        if (v.state === 'good' || v.state === 'recovering') {
-          if (v.state === 'recovering') v.dryDays = 0;
-          v.floodDays = 1;
-        } else {
-          v.floodDays += 1;
-        }
-        if (v.floodDays >= tolDays && v.state !== 'switched') {
-          v.state = 'switched';
-          v.switchedDay = state.day;
-          v.switchCount += 1;
-          pushEvent(state, 'veg-switch', {
-            cell: c.id, name: c.name, floodDays: v.floodDays, tolDays,
-            depth: h, zone: c.zone, vegetation: veg.label
-          });
-          rec.events.push({ type: 'veg-switch', cell: c.id, floodDays: v.floodDays });
-        } else if (v.state === 'good') {
-          v.state = 'stress';
-        }
-        if (v.state === 'recovering') v.state = 'stress';
-      } else {
-        if (v.state === 'stress' || v.state === 'switched') {
-          v.episodeMaxFlood = Math.max(v.episodeMaxFlood, v.floodDays);
-          v.recedeDay = state.day;
-          v.recoverStartDay = state.day;
-          v.state = 'recovering';
-          v.dryDays = 0;
-          pushEvent(state, 'recede', {
-            cell: c.id, name: c.name, floodDays: v.floodDays,
-            switched: v.switchedDay != null && v.recoveredDay == null
-          });
-          rec.events.push({ type: 'recede', cell: c.id, floodDays: v.floodDays });
-          v.floodDays = 0;
-        } else if (v.state === 'recovering') {
-          v.dryDays += 1;
-          if (v.dryDays >= regrowDays) {
-            v.state = 'good';
-            v.recoveredDay = state.day;
-            pushEvent(state, 'recovery', { cell: c.id, name: c.name });
-            rec.events.push({ type: 'recovery', cell: c.id });
-          }
-        }
-      }
-
-      rec.veg[c.id] = {
-        state: v.state,
-        floodDays: v.floodDays,
-        dryDays: v.dryDays,
-        maxDepth: v.maxDepth,
-        switchedDay: v.switchedDay,
-        recoveredDay: v.recoveredDay,
-        firstOverDay: v.firstOverDay,
-        recedeDay: v.recedeDay
-      };
-    }
-  }
-
+  /** 季节快照：与洪水系统联合求解当季连续受淹时段，并附下季蓄水修订 */
   function takeSnapshot(state, sc) {
     const seasonDays = seasonDaysOf(sc);
     const seasonNo = state.day / seasonDays;
     const startDay = (seasonNo - 1) * seasonDays;
     const slice = state.daily.filter((r) => r.day >= startDay && r.day < state.day);
     const eventsInSeason = state.events.filter((e) => e.day >= startDay && e.day < state.day);
+    const floodSeason = Flood.seasonFlood(state, sc, seasonNo, seasonDays);
     const cells = sc.cells.map((c) => {
       const tol = c.vegetation.tolDepth;
       let peak = { depth: -Infinity, day: null };
@@ -291,6 +146,7 @@
         if (h > tol + EPS) overDays += 1;
       }
       const v = state.veg[c.id];
+      const fl = floodSeason[c.id];
       return {
         id: c.id,
         name: c.name,
@@ -300,21 +156,28 @@
         bed: c.bed,
         area: c.area,
         capDepth: c.capDepth,
+        effectiveCapDepth: c.capDepth * Hydrology.storageFactorOf(state, c.id),
+        storageFactor: Hydrology.storageFactorOf(state, c.id),
         depth: state.V[c.id] / c.area,
         volume: state.V[c.id],
         surface: c.bed + state.V[c.id] / c.area,
-        rim: c.bed + c.capDepth,
+        rim: c.bed + c.capDepth * Hydrology.storageFactorOf(state, c.id),
         tolDepth: tol,
         tolSurface: c.bed + tol,
         peakDepth: Number.isFinite(peak.depth) ? peak.depth : 0,
         peakDay: peak.day,
         overDays,
+        floodDays: fl.days,
+        floodLongestSegment: fl.longestSegment,
+        floodSegments: fl.segments,
+        continuousSoakDays: fl.continuousDays,
         vegState: v.state,
-        floodDays: v.floodDays,
+        floodDaysTrack: v.floodDays,
         switchedDay: v.switchedDay,
         recoveredDay: v.recoveredDay,
         firstOverDay: v.firstOverDay,
-        recedeDay: v.recedeDay
+        recedeDay: v.recedeDay,
+        rootSurvival: Habitat.rootSurvivalOf(v)
       };
     });
     return {
@@ -324,6 +187,7 @@
       endDay: state.day - 1,
       day: state.day,
       cells,
+      flood: floodSeason,
       events: eventsInSeason.map((e) => Object.assign({}, e))
     };
   }
@@ -333,151 +197,23 @@
    * opts: { rainMm, evapMm, gateOpening, mode, substeps }
    */
   function advanceDay(state, sc, opts) {
-    opts = opts || {};
-    const day = state.day;
-    const mode = opts.mode || state.solverMode || (sc.solver && sc.solver.mode) || 'step';
-    const planId = opts.planId || sc.forcing.activePlan;
-    const rainMm = opts.rainMm != null ? Number(opts.rainMm) : rainMmAt(sc, planId, day);
-    const evapMm = opts.evapMm != null ? Number(opts.evapMm) : evapMmAt(sc, day);
-    const gateOpening = opts.gateOpening != null ? Number(opts.gateOpening) : state.gateOpening;
-    state.gateOpening = gateOpening;
-    state.solverMode = mode;
-
-    const dayLen = 1; // 一天 = 1 个时间单位
-    const nSub = opts.substeps || (sc.solver && sc.solver.substeps) || (mode === 'segment' ? 8 : 12);
-    const dtBase = dayLen / nSub;
-
-    const storageStart = totalVolume(state);
-    const rec = {
-      day,
-      rainMm,
-      evapMm,
-      gateOpening,
-      mode,
-      depths: {},
-      volumes: {},
-      rainVol: 0,
-      evapVol: 0,
-      gateOutVol: 0,
-      overtopOutVol: 0,
-      seepFlux: {},
-      spillFlux: {},
-      storageStart,
-      storageEnd: 0,
-      residual: 0,
-      veg: {},
-      events: []
-    };
-
-    const rainRate = {};
-    const evapRate = {};
-    for (const c of sc.cells) {
-      rainRate[c.id] = (rainMm / 1000) * c.area; // m³/day
-      evapRate[c.id] = (evapMm / 1000) * c.area;
-    }
-
-    let t = 0;
-    let guard = 0;
-    while (t < dayLen - 1e-12 && guard < 1000) {
-      guard += 1;
-      let dt = Math.min(dtBase, dayLen - t);
-
-      if (mode === 'segment') {
-        // 在溢流点切段：把本微步缩短到“某地块恰好蓄满（到达容量溢流点）”的时刻。
-        // 已在容量点的地块不在此处理——微步后的 cascadeSpill 会立即把超量导走。
-        let cut = dt;
-        for (const c of sc.cells) {
-          const cap = capVolume(c);
-          if (state.V[c.id] >= cap - 1e-7) continue;
-          let rate = rainRate[c.id] - evapRate[c.id];
-          if (c.id === sc.gate.cell) {
-            rate -= gateRatePerDay(sc, gateOpening, state.V[c.id] / c.area);
-          }
-          if (rate > EPS) {
-            const tc = (cap - state.V[c.id]) / rate;
-            if (tc > 0 && tc < cut) cut = tc;
-          }
-        }
-        dt = Math.max(1e-7, Math.min(dt, cut));
-      }
-
-      // 1) 降雨入流与蒸发耗水（按微步比例）
-      for (const c of sc.cells) {
-        const rainAdd = rainRate[c.id] * dt;
-        state.V[c.id] += rainAdd;
-        rec.rainVol += rainAdd;
-        state.ledger.rainIn += rainAdd;
-
-        let evapOut = evapRate[c.id] * dt;
-        if (evapOut > state.V[c.id]) evapOut = state.V[c.id];
-        state.V[c.id] -= evapOut;
-        rec.evapVol += evapOut;
-        state.ledger.evapOut += evapOut;
-      }
-
-      // 2) 闸板出流（水头驱动，显式微步，出流不超过当前储量）
-      const gateCell = findCell(sc, sc.gate.cell);
-      {
-        const h = state.V[gateCell.id] / gateCell.area;
-        const q = gateRatePerDay(sc, gateOpening, h);
-        let out = q * dt;
-        if (out > state.V[gateCell.id]) out = state.V[gateCell.id];
-        state.V[gateCell.id] -= out;
-        rec.gateOutVol += out;
-        state.ledger.gateOut += out;
-      }
-
-      // 3) 邻接地块侧向连通交换（水面高程差驱动，双向，逐笔记录带符号通量）
-      for (const e of sc.edges || []) {
-        if (e.kind !== 'seep') continue;
-        const a = findCell(sc, e.from);
-        const b = findCell(sc, e.to);
-        const etaA = a.bed + state.V[a.id] / a.area;
-        const etaB = b.bed + state.V[b.id] / b.area;
-        const k = Number(e.seepK != null ? e.seepK : (sc.seepage && sc.seepage.k) || 0);
-        let flow = k * (etaA - etaB) * dt; // 正：a -> b
-        if (flow >= 0) {
-          flow = Math.min(flow, state.V[a.id]);
-          state.V[a.id] -= flow;
-          state.V[b.id] += flow;
-        } else {
-          flow = -Math.min(-flow, state.V[b.id]);
-          state.V[b.id] += flow;
-          state.V[a.id] -= flow;
-        }
-        rec.seepFlux[e.id] = (rec.seepFlux[e.id] || 0) + flow;
-        state.ledger.seepGross += Math.abs(flow);
-      }
-
-      // 4) 容量溢流（填-溢），保证任何地块日末不超过蓄洪容量（除非数值 eps）
-      cascadeSpill(state, sc, rec);
-
-      t += dt;
-    }
-
-    // 溢流事件按“天 × 边”聚合一条，供界面事件流与断言使用
-    for (const e of sc.edges || []) {
-      const vol = rec.spillFlux[e.id] || 0;
-      if (vol > 1e-6) {
-        state.overflowLog.push({ day, edge: e.id, from: e.from, to: e.to, volume: vol });
-        rec.events.push({ type: 'overflow', edge: e.id, from: e.from, to: e.to, volume: vol });
-      }
-    }
-
-    // 5) 植被计时与状态切换（日分辨率，与剖面读数同一时间轴）
-    updateVegetation(state, sc, rec);
-
-    rec.storageEnd = totalVolume(state);
-    const boundaryOut = rec.gateOutVol + rec.overtopOutVol;
-    rec.residual = rec.storageStart + rec.rainVol - rec.evapVol - boundaryOut - rec.storageEnd;
-    if (Math.abs(rec.residual) > state.ledger.maxResidual) state.ledger.maxResidual = Math.abs(rec.residual);
+    // 1) 水量推进（纯水力）
+    const rec = Hydrology.advanceWater(state, sc, opts);
+    // 2) 洪水计时（只读水深，交出连续受淹时段）
+    Flood.updateFloodTrack(state, sc, rec);
+    // 3) 栖地响应（消费受淹时段，推进植被状态机）
+    Habitat.updateHabitat(state, sc, rec);
 
     state.daily.push(rec);
     state.day += 1;
 
     const seasonDays = seasonDaysOf(sc);
     if (state.day % seasonDays === 0) {
-      state.snapshots.push(takeSnapshot(state, sc));
+      const snap = takeSnapshot(state, sc);
+      state.snapshots.push(snap);
+      // 同一季节修订提交：按根系存活重算下季蓄水，水量层下一日起读取
+      const committed = Habitat.commitSeasonStorage(state, sc);
+      snap.nextStorage = committed;
     }
     return rec;
   }
@@ -544,7 +280,9 @@
         recoveredDay: v.recoveredDay,
         switchCount: v.switchCount,
         finalState: v.state,
-        finalDepth: state.V[c.id] / c.area
+        finalDepth: state.V[c.id] / c.area,
+        rootSurvival: Habitat.rootSurvivalOf(v),
+        storageFactor: Hydrology.storageFactorOf(state, c.id)
       };
     }
     const recoveryOrder = sc.cells
@@ -577,7 +315,8 @@
         balanceOk: Math.abs(closureResidual) < 1e-6 && ledger.maxResidual < 1e-6
       },
       eventCount: state.events.length,
-      switchEvents: state.events.filter((e) => e.type === 'veg-switch')
+      switchEvents: state.events.filter((e) => e.type === 'veg-switch'),
+      seasonStorageLog: state.seasonStorageLog || []
     };
   }
 
@@ -598,12 +337,63 @@
         depth: h,
         surface: c.bed + h,
         capDepth: c.capDepth,
-        rim: c.bed + c.capDepth,
+        effectiveCapDepth: stateOrDepths && stateOrDepths.V ? c.capDepth * Hydrology.storageFactorOf(stateOrDepths, c.id) : c.capDepth,
+        rim: c.bed + c.capDepth * (stateOrDepths && stateOrDepths.V ? Hydrology.storageFactorOf(stateOrDepths, c.id) : 1),
         tolDepth: c.vegetation.tolDepth,
         tolSurface: c.bed + c.vegetation.tolDepth,
-        vegLabel: c.vegetation.label
+        vegLabel: c.vegetation.label,
+        rootSurvival: c.rootSurvival || undefined
       };
     });
+  }
+
+  /* ---------------- 旧季节存档：序列化 / 还原 ---------------------------- */
+
+  /** 写出可持久化的季节存档（V、植被计时、洪水计时、蓄水系数） */
+  function createArchive(state, sc, extra) {
+    const veg = {};
+    const flood = {};
+    for (const c of sc.cells) {
+      veg[c.id] = Object.assign({}, state.veg[c.id]);
+      flood[c.id] = Object.assign({}, Flood.floodViewAt(state, sc)[c.id]);
+    }
+    return Object.assign({
+      schema: 'wetland-archive/v1',
+      scenarioId: sc.id,
+      day: state.day,
+      gateOpening: state.gateOpening,
+      V: Object.assign({}, state.V),
+      veg,
+      flood,
+      storageFactors: Object.assign({}, state.storageFactors || {}),
+      ledger: Object.assign({}, state.ledger)
+    }, extra || {});
+  }
+
+  /**
+   * 从旧季节存档继续仿真：保留“尚未成熟”的连续受淹计时（多出的短涨水不会抹掉）。
+   * opts: { mode, gateLog }（可选）；返回新 state，可直接继续 advanceDay。
+   */
+  function loadArchive(sc, archive, opts) {
+    opts = opts || {};
+    const state = createInitialState(sc);
+    if (!archive) return state;
+    const day = Number(archive.day) || 0;
+    state.day = day;
+    state.archiveDay = day;
+    if (archive.gateOpening != null) state.gateOpening = Number(archive.gateOpening);
+    if (opts.mode) state.solverMode = opts.mode;
+    for (const c of sc.cells) {
+      if (archive.V && archive.V[c.id] != null) state.V[c.id] = Number(archive.V[c.id]);
+      if (archive.storageFactors && archive.storageFactors[c.id] != null) {
+        state.storageFactors[c.id] = Number(archive.storageFactors[c.id]);
+      }
+    }
+    // 先恢复植被计时，再用洪水存档补齐连续受淹段（不覆盖已浸泡天数）
+    Habitat.rehydrateHabitat(state, sc, archive);
+    Flood.rehydrateFlood(state, sc, archive.flood || archive.veg, day);
+    if (archive.ledger) Object.assign(state.ledger, archive.ledger);
+    return state;
   }
 
   return {
@@ -617,6 +407,7 @@
     seasonLabel,
     planOf,
     rainMmAt,
+    rainMmAtCell,
     evapMmAt,
     applyPath,
     oneInputPair,
@@ -625,6 +416,10 @@
     run,
     summarize,
     takeSnapshot,
-    profilePoints
+    profilePoints,
+    createArchive,
+    loadArchive,
+    // 拆分后的子模块也一并暴露，便于按层调用与逐层断言
+    modules: { Hydrology, Flood, Habitat }
   };
 });

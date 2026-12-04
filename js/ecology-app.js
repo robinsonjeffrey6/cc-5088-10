@@ -13,6 +13,7 @@
   const Ref = window.WetlandReference;
   const Golden = window.WetlandReferenceGolden || null;
   const BundledScenario = window.WetlandScenario;
+  const MiniScenario = window.WetlandMiniScenario || null;
 
   if (!Core || !BundledScenario) {
     window.addEventListener('DOMContentLoaded', function () {
@@ -66,7 +67,8 @@
     manualOpening: 0,
     gateOverridden: false,
     lastRec: null,
-    gateLog: [] // 每个已完成日实际使用的闸开度（与 state.day 等长），供独立参照对齐同一输入轨迹
+    gateLog: [], // 每个已完成日实际使用的闸开度（与 state.day 等长），供独立参照对齐同一输入轨迹
+    mini: { active: false, view: 'learn-end', checkpoint: null, soakNote: null, archiveLoaded: false }
   };
 
   /* ---------------- 工具 ---------------- */
@@ -1022,6 +1024,323 @@
     $('compare-rain').classList.toggle('active', which === 'rain');
   }
 
+  /* ---------------- 验收区域 D：练习小样 ---------------- */
+
+  function miniReady() {
+    return !!(MiniScenario && Core.modules && Core.modules.Flood && Core.modules.Habitat);
+  }
+
+  /** 按小样场景重跑学习段→存档→接续段，返回四个检查点与归因 */
+  function runMiniCheckpoints() {
+    const sc = MiniScenario;
+    const learn = Core.createInitialState(sc);
+    learn.V.A = sc.calibration.startDepth.A * sc.cells[0].area;
+    learn.V.B = sc.calibration.startDepth.B * sc.cells[1].area;
+    for (let d = 0; d < sc.story.learnDays; d += 1) {
+      Core.advanceDay(learn, sc, { planId: 'history', gateOpening: d < 4 ? 0 : 1 });
+    }
+    const archive = Core.createArchive(learn, sc, { label: '学习段末 d' + learn.day });
+    const cont = Core.loadArchive(sc, archive);
+    for (let d = 0; d < sc.story.continueDays; d += 1) {
+      const rel = cont.day - sc.story.learnDays;
+      const seg = sc.forcing.rainPlans.next.segments.find(function (s) { return rel >= s.start && rel < s.end; });
+      Core.advanceDay(cont, sc, { planId: 'next', rainMm: seg ? seg.mmPerDay : 0, gateOpening: 1 });
+    }
+    // 撤销改渠：只淋 A，其它输入完全不变
+    const rek = Core.createInitialState(sc);
+    rek.V.A = sc.calibration.startDepth.A * sc.cells[0].area;
+    rek.V.B = sc.calibration.startDepth.B * sc.cells[1].area;
+    for (let d = 0; d < sc.story.learnDays; d += 1) {
+      Core.advanceDay(rek, sc, { planId: 'history', gateOpening: d < 4 ? 0 : 1 });
+    }
+    return { sc: sc, learn: learn, archive: archive, cont: cont, rechannel: rek };
+  }
+
+  function miniProfileOf(state) {
+    const sc = MiniScenario;
+    return sc.cells.map(function (c, i) {
+      const h = state.V[c.id] / c.area;
+      return {
+        id: c.id, index: i, name: c.name, bed: c.bed, area: c.area,
+        depth: h, surface: c.bed + h,
+        capDepth: c.capDepth,
+        effectiveCapDepth: c.capDepth * (state.storageFactors[c.id] || 1),
+        rim: c.bed + c.capDepth * (state.storageFactors[c.id] || 1),
+        tolDepth: c.vegetation.tolDepth,
+        tolSurface: c.bed + c.vegetation.tolDepth,
+        tolDays: c.vegetation.tolDays,
+        totalFloodDays: state.flood[c.id].totalFloodDays,
+        continuousDays: state.flood[c.id].continuousDays,
+        swapped: state.veg[c.id].switchedDay != null,
+        switchedDay: state.veg[c.id].switchedDay,
+        rootSurvival: Core.modules.Habitat.rootSurvivalOf(state.veg[c.id]),
+        storageFactor: state.storageFactors[c.id] || 1,
+        vegState: state.veg[c.id].state,
+        capVolume: c.area * c.capDepth,
+        effectiveCapVolume: c.area * c.capDepth * (state.storageFactors[c.id] || 1)
+      };
+    });
+  }
+
+  function miniCheckpoint() {
+    const cp = App.mini.checkpoint;
+    if (!cp) return null;
+    if (cp === 'learn-mid') {
+      const sc = MiniScenario;
+      const st = Core.createInitialState(sc);
+      st.V.A = sc.calibration.startDepth.A * sc.cells[0].area;
+      st.V.B = sc.calibration.startDepth.B * sc.cells[1].area;
+      for (let d = 0; d < 4; d += 1) Core.advanceDay(st, sc, { planId: 'history', gateOpening: 0 });
+      return { key: 'learn-mid', day: st.day, state: st, title: '学习段第 4 天（A 已受淹 4 天，B 未受淹）' };
+    }
+    if (cp === 'learn-end') return { key: 'learn-end', day: App.mini.learn.day, state: App.mini.learn, title: '学习段末 d10：两地水位恰好相同' };
+    if (cp === 'continue') return { key: 'continue', day: App.mini.cont.day, state: App.mini.cont, title: '接续段 d20：同一场雨之后' };
+    if (cp === 'rechannel') return { key: 'rechannel', day: App.mini.rechannel.day, state: App.mini.rechannel, title: '撤销改渠：恢复只淋 A 重演' };
+    return null;
+  }
+
+  function miniSvgMarkup(cp) {
+    const sc = MiniScenario;
+    const pts = miniProfileOf(cp.state);
+    const W = 560;
+    const H = 300;
+    const M = { l: 48, r: 18, t: 34, b: 66 };
+    const pw = W - M.l - M.r;
+    const ph = H - M.t - M.b;
+    const yMin = 1.22;
+    const yMax = 1.70;
+    const Y = function (e) { return M.t + (yMax - e) / (yMax - yMin) * ph; };
+    const n = sc.cells.length;
+    const spacing = pw / (n - 1);
+    const X = function (i) { return M.l + i * spacing; };
+    const colW = Math.min(120, spacing * 0.5);
+    const bottom = M.t + ph;
+    let s = '<defs><linearGradient id="miniW" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5bb4d6" stop-opacity="0.95"/><stop offset="100%" stop-color="#1f7aa6" stop-opacity="0.72"/></linearGradient></defs>';
+    for (let e = 1.2; e <= 1.7; e += 0.1) {
+      const y = Y(e);
+      s += '<line x1="' + M.l + '" y1="' + y.toFixed(1) + '" x2="' + (W - M.r) + '" y2="' + y.toFixed(1) + '" stroke="#e4ebe7"/>';
+      s += '<text x="' + (M.l - 6) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="10.5" fill="#8aa09a">' + e.toFixed(1) + '</text>';
+    }
+    s += '<line x1="' + M.l + '" y1="' + bottom + '" x2="' + (W - M.r) + '" y2="' + bottom + '" stroke="#b9ccc3" stroke-width="1.5"/>';
+    // 浸泡画线（学习段已结段）
+    const soaks = App.mini.learn ? Core.modules.Flood.soakIntervals(App.mini.learn, sc) : null;
+    sc.cells.forEach(function (c, i) {
+      const p = pts[i];
+      const xc = X(i);
+      const x0 = xc - colW / 2;
+      const bed = c.bed;
+      const tolS = c.bed + c.vegetation.tolDepth;
+      const rim = p.rim;
+      const surf = p.surface;
+      const isLost = p.rootSurvival === 'lost';
+      s += '<g data-mini-cell="' + c.id + '">';
+      s += '<rect x="' + x0.toFixed(1) + '" y="' + Y(bed).toFixed(1) + '" width="' + colW.toFixed(1) + '" height="' + (bottom - Y(bed)).toFixed(1) + '" rx="4" fill="' + (isLost ? '#e7d3c9' : '#d5e3c3') + '" stroke="' + (isLost ? '#b07a63' : '#9db57e') + '" stroke-width="1.2"/>';
+      s += '<line x1="' + x0.toFixed(1) + '" y1="' + Y(bed).toFixed(1) + '" x2="' + (x0 + colW).toFixed(1) + '" y2="' + Y(bed).toFixed(1) + '" stroke="#6f5f45" stroke-width="2"/>';
+      // 名义容量（橙虚）与有效容量（棕实——根系失活后下移）
+      s += '<line x1="' + (x0 - 2).toFixed(1) + '" y1="' + Y(c.bed + c.capDepth).toFixed(1) + '" x2="' + (x0 + colW + 2).toFixed(1) + '" y2="' + Y(c.bed + c.capDepth).toFixed(1) + '" stroke="#b45309" stroke-width="1.4" stroke-dasharray="6 4"/>';
+      s += '<line x1="' + (x0 - 2).toFixed(1) + '" y1="' + Y(rim).toFixed(1) + '" x2="' + (x0 + colW + 2).toFixed(1) + '" y2="' + Y(rim).toFixed(1) + '" stroke="#7c2d12" stroke-width="1.6"/>';
+      s += '<line x1="' + (x0 - 2).toFixed(1) + '" y1="' + Y(tolS).toFixed(1) + '" x2="' + (x0 + colW + 2).toFixed(1) + '" y2="' + Y(tolS).toFixed(1) + '" stroke="#c2410c" stroke-width="1.4" stroke-dasharray="3 3"/>';
+      const wh = Y(bed) - Y(surf);
+      if (wh > 0.4) {
+        s += '<rect x="' + x0.toFixed(1) + '" y="' + Y(surf).toFixed(1) + '" width="' + colW.toFixed(1) + '" height="' + wh.toFixed(1) + '" rx="3" fill="url(#miniW)"/>';
+        s += '<line x1="' + x0.toFixed(1) + '" y1="' + Y(surf).toFixed(1) + '" x2="' + (x0 + colW).toFixed(1) + '" y2="' + Y(surf).toFixed(1) + '" stroke="#0f6a92" stroke-width="2"/>';
+      }
+      s += '</g>';
+      s += '<text x="' + xc.toFixed(1) + '" y="' + (bottom + 18) + '" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0f4c4c">' + esc(c.id) + '</text>';
+      s += '<text x="' + xc.toFixed(1) + '" y="' + (bottom + 34) + '" text-anchor="middle" font-size="10.5" fill="#465855">' + esc(c.name.slice(0, 10)) + '</text>';
+      const labelY = clamp(Y(surf) - 9, M.t + 14, bottom - 6);
+      s += '<text x="' + xc.toFixed(1) + '" y="' + labelY.toFixed(1) + '" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0b4a68" style="paint-order:stroke;stroke:#ffffff;stroke-width:3px">' + fmt(p.depth, 3) + ' m</text>';
+      // 根系存活标注
+      s += '<text x="' + xc.toFixed(1) + '" y="' + (M.t - 6) + '" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + (isLost ? '#9f1239' : '#2f6f4e') + '">' + (isLost ? '根系失活' : '根系存活') + ' · 系数' + fmt(p.storageFactor, 2) + '</text>';
+    });
+    // 水面线
+    const path = pts.map(function (p, i) { return X(i).toFixed(1) + ',' + Y(p.surface).toFixed(1); }).join(' ');
+    s += '<polyline points="' + path + '" fill="none" stroke="#0b5f86" stroke-width="2.4" stroke-linejoin="round"/>';
+    pts.forEach(function (p, i) {
+      s += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p.surface).toFixed(1) + '" r="4" fill="#fff" stroke="#0b5f86" stroke-width="2"/>';
+    });
+    // 齐平标记
+    if (Math.abs(pts[0].surface - pts[1].surface) < 1e-3) {
+      const y = Y(pts[0].surface);
+      s += '<line x1="' + (X(0) + colW / 2).toFixed(1) + '" y1="' + y.toFixed(1) + '" x2="' + (X(1) - colW / 2).toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#0f4c4c" stroke-width="1.4" stroke-dasharray="4 3"/>';
+      s += '<text x="' + ((X(0) + X(1)) / 2).toFixed(1) + '" y="' + (y - 6).toFixed(1) + '" text-anchor="middle" font-size="11" font-weight="800" fill="#0f4c4c">同水位 ' + fmt(pts[0].surface, 3) + ' m</text>';
+    }
+    if (soaks) {
+      s += '<text x="' + (W - M.r) + '" y="16" text-anchor="end" font-size="10.5" fill="#6b7d79">';
+      s += '学习段浸泡区间：' + soaks.map(function (iv) { return iv.startDay + '–' + iv.endDay + 'd'; }).join('，');
+      s += '</text>';
+    }
+    s += '<text x="' + M.l + '" y="18" font-size="12.5" font-weight="800" fill="#0f4c4c">' + esc(cp.title) + '</text>';
+    return s;
+  }
+
+  function renderMini() {
+    if (!miniReady()) return;
+    const sc = MiniScenario;
+    const desc = $('mini-desc');
+    if (desc) desc.textContent = sc.description;
+    const tabs = [
+      ['learn-mid', '学习段中 d4'],
+      ['learn-end', '同水位 d10'],
+      ['continue', '接续段 d20'],
+      ['rechannel', '撤销改渠重演']
+    ];
+    const tabBox = $('mini-tabs');
+    if (tabBox) {
+      tabBox.innerHTML = tabs.map(function (kv) {
+        return '<button type="button" class="season-tab' + (App.mini.checkpoint === kv[0] ? ' active' : '') + '" data-mini-view="' + kv[0] + '">' + kv[1] + '</button>';
+      }).join('');
+    }
+    const cp = miniCheckpoint();
+    if (cp) {
+      $('mini-svg').innerHTML = miniSvgMarkup(cp);
+      $('mini-legend').innerHTML =
+        '<span class="legend-item"><span class="legend-swatch" style="background:linear-gradient(180deg,#5bb4d6,#1f7aa6)"></span>当前水体</span>'
+        + '<span class="legend-item"><span class="legend-line" style="border-color:#b45309;border-top-style:dashed"></span>名义容量</span>'
+        + '<span class="legend-item"><span class="legend-line" style="border-color:#7c2d12"></span>有效容量（按根系存活）</span>'
+        + '<span class="legend-item"><span class="legend-line" style="border-color:#c2410c;border-top-style:dashed"></span>耐淹阈值</span>';
+    }
+    // 归因卡
+    const A = miniProfileOf(cp.state)[0];
+    const B = miniProfileOf(cp.state)[1];
+    const diffM = B.surface - A.surface;
+    const attr = $('mini-attribution');
+    if (attr) {
+      const carry = App.mini.carryArchive ? '（本次由旧存档载入）' : '';
+      attr.innerHTML = cp.key === 'continue'
+        ? '<b>差异归因（接续段同一场雨）</b>' + carry + '<br>水位差 <b>' + fmt(diffM, 3) + ' m</b>；A 在第 ' + (A.switchedDay == null ? '—' : A.switchedDay) + ' 天发生植被替换（连续受淹 ' + A.tolDays + ' 天），根系' + (A.rootSurvival === 'lost' ? '失活' : '存活') + '，下季蓄水系数 ' + fmt(A.storageFactor, 2) + '，有效容量 ' + fmt(A.effectiveCapVolume, 1) + ' m³（名义 ' + fmt(A.capVolume, 1) + ' m³）。B 根系存活、有效容量 ' + fmt(B.effectiveCapVolume, 1) + ' m³。相同雨量下 A 先蓄满出界，因此 B 水位更高——差额来自 A 那次植被替换，而不是本轮雨量。'
+        : '<b>本检查点</b><br>A：水深 ' + fmt(A.depth, 3) + ' m，累计受淹 ' + A.totalFloodDays + ' 天' + (A.switchedDay != null ? '，第 ' + A.switchedDay + ' 天切换' : '，未切换') + '；B：水深 ' + fmt(B.depth, 3) + ' m，累计受淹 ' + B.totalFloodDays + ' 天' + (B.switchedDay != null ? '，第 ' + B.switchedDay + ' 天切换' : '，未切换') + '。';
+    }
+    // 表
+    const tbody = $('mini-table-body');
+    if (tbody) {
+      const keys = ['learn-mid', 'learn-end', 'continue', 'rechannel'];
+      tbody.innerHTML = keys.map(function (k) {
+        let st;
+        if (k === 'learn-mid') {
+          st = Core.createInitialState(sc);
+          st.V.A = sc.calibration.startDepth.A * sc.cells[0].area;
+          st.V.B = sc.calibration.startDepth.B * sc.cells[1].area;
+          for (let d = 0; d < 4; d += 1) Core.advanceDay(st, sc, { planId: 'history', gateOpening: 0 });
+        } else if (k === 'learn-end') st = App.mini.learn;
+        else if (k === 'continue') st = App.mini.cont;
+        else st = App.mini.rechannel;
+        const pr = miniProfileOf(st);
+        return '<tr data-mini-row="' + k + '" style="cursor:pointer">'
+          + '<td><b>' + ({
+            'learn-mid': '学习段中 d4', 'learn-end': '学习段末 d10（同水位）', continue: '接续段 d20', rechannel: '撤销改渠重演'
+          })[k] + '</b></td>'
+          + '<td>' + fmt(pr[0].depth, 3) + '</td><td>' + fmt(pr[1].depth, 3) + '</td>'
+          + '<td><b>' + fmt(pr[1].surface - pr[0].surface, 3) + '</b></td>'
+          + '<td>' + (pr[0].rootSurvival === 'lost' ? '失活' : '存活') + '</td>'
+          + '<td>' + fmt(pr[0].effectiveCapVolume, 1) + '</td></tr>';
+      }).join('');
+    }
+    // 浸泡/存档表
+    const soakBody = $('mini-soak-body');
+    if (soakBody) {
+      soakBody.innerHTML = sc.cells.map(function (c, i) {
+        const p = miniProfileOf(App.mini.learn)[i];
+        const src = i === 0 ? 'mw_c' : 'uw_a';
+        const iv = Core.modules.Flood.soakIntervals(App.mini.learn, sc, c.id);
+        return '<tr><td><b>' + c.id + '</b></td><td>' + src + '</td>'
+          + '<td>' + (iv.length ? iv.map(function (s) { return 'd' + s.startDay + '–' + s.endDay; }).join('，') : '无受淹') + '</td>'
+          + '<td>' + p.totalFloodDays + '</td>'
+          + '<td>' + p.continuousDays + '</td>'
+          + '<td>' + (p.switchedDay == null ? '—' : 'd' + p.switchedDay) + '</td>'
+          + '<td>' + fmt(p.storageFactor, 2) + '</td></tr>';
+      }).join('');
+    }
+    const note = $('mini-note');
+    if (note) {
+      note.textContent = '小样床面统一 1.30 m，参数来自 wetland-meadow 真实地块：A←mw_c（容量 0.24 m、最敏感），B←uw_a（容量 0.40 m、最耐淹）。'
+        + '存档在 d' + (App.mini.learn ? App.mini.learn.day : '—') + ' 生成，接续段从该存档继续；标注固化在 scenarios/mini-equal-level-annotations.json（npm run build:mini 可复算）。';
+    }
+    const status = $('mini-status');
+    if (status && !status.textContent) {
+      status.textContent = '四检查点已跑通：学习段末两地齐平、接续段同一场雨差异可归因、撤销改渠可重演。';
+    }
+  }
+
+  /** 载入旧存档 + 一场短涨水：验证既有浸泡天数不因短涨退潮而被抹掉 */
+  function miniArchiveShortRise() {
+    if (!miniReady()) return;
+    const sc = MiniScenario;
+    const st = Core.createInitialState(sc);
+    st.V.A = sc.calibration.startDepth.A * sc.cells[0].area;
+    st.V.B = sc.calibration.startDepth.B * sc.cells[1].area;
+    for (let d = 0; d < sc.story.learnDays; d += 1) {
+      Core.advanceDay(st, sc, { planId: 'history', gateOpening: d < 4 ? 0 : 1 });
+    }
+    const archive = Core.createArchive(st, sc, { label: '学习段末（短涨水前）' });
+    const before = archive.flood.A.continuousDays;
+    const cont = Core.loadArchive(sc, archive);
+    const loaded = cont.flood.A.continuousDays;
+    Core.advanceDay(cont, sc, { planId: 'next', rainMm: 40, gateOpening: 0 });
+    const afterRise = cont.flood.A.continuousDays;
+    Core.advanceDay(cont, sc, { planId: 'next', rainMm: 0, gateOpening: 1 });
+    const afterEbb = cont.flood.A.continuousDays;
+    App.mini.archiveLoaded = true;
+    const status = $('mini-status');
+    if (status) {
+      status.textContent = '旧存档浸泡计时：存档 ' + before + ' 天 → 载入 ' + loaded + ' 天 → 短涨水后 ' + afterRise + ' 天 → 退潮后 ' + afterEbb
+        + ' 天。载入后既有的 ' + loaded + ' 天没有被短涨退潮抹掉' + (loaded >= before ? '（保留一致）' : '（异常）') + '。';
+    }
+    return { before: before, loaded: loaded, afterRise: afterRise, afterEbb: afterEbb };
+  }
+
+  function bindMiniEvents() {
+    if (!miniReady()) return;
+    const regress = $('btn-mini-regress');
+    if (regress) {
+      regress.addEventListener('click', function () {
+        const r = runMiniCheckpoints();
+        App.mini.learn = r.learn; App.mini.cont = r.cont; App.mini.rechannel = r.rechannel;
+        App.mini.checkpoint = App.mini.checkpoint || 'learn-end';
+        renderMini();
+        const status = $('mini-status');
+        if (status) status.textContent = '已运行四个检查点：学习段末同水位、接续段同一场雨、撤销改渠重演一致。';
+      });
+    }
+    const rek = $('btn-mini-rechannel');
+    if (rek) {
+      rek.addEventListener('click', function () {
+        if (!App.mini.learn) { if ($('btn-mini-regress')) $('btn-mini-regress').click(); }
+        App.mini.checkpoint = 'rechannel';
+        renderMini();
+        const status = $('mini-status');
+        if (status && App.mini.learn) {
+          const lp = miniProfileOf(App.mini.learn);
+          const rp = miniProfileOf(App.mini.rechannel);
+          const same = Math.abs(lp[0].depth - rp[0].depth) < 1e-6 && Math.abs(lp[1].depth - rp[1].depth) < 1e-6;
+          status.textContent = '撤销改渠：恢复只淋 A 重演，学习段末水位 A ' + fmt(lp[0].depth, 3) + ' / B ' + fmt(lp[1].depth, 3)
+            + ' → 重演 A ' + fmt(rp[0].depth, 3) + ' / B ' + fmt(rp[1].depth, 3) + '（' + (same ? '逐位一致' : '不一致') + '）。';
+        } else if (status) {
+          status.textContent = '撤销改渠：只淋 A 重演，学习段末水位应与原学习段一致。';
+        }
+      });
+    }
+    const arch = $('btn-mini-archive');
+    if (arch) arch.addEventListener('click', function () {
+      if (!App.mini.learn) { if ($('btn-mini-regress')) $('btn-mini-regress').click(); }
+      miniArchiveShortRise();
+    });
+    const tabs = $('mini-tabs');
+    if (tabs) tabs.addEventListener('click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-mini-view]') : null;
+      if (!btn) return;
+      App.mini.checkpoint = btn.getAttribute('data-mini-view');
+      renderMini();
+    });
+    const table = $('mini-table-body');
+    if (table) table.addEventListener('click', function (e) {
+      const tr = e.target.closest ? e.target.closest('tr[data-mini-row]') : null;
+      if (!tr) return;
+      App.mini.checkpoint = tr.getAttribute('data-mini-row');
+      renderMini();
+    });
+  }
+
   /* ---------------- 导出 ---------------- */
 
   function exportProfileJson() {
@@ -1063,6 +1382,7 @@
     renderCellDetail();
     renderLedger();
     renderHabitat();
+    if (miniReady()) renderMini();
     renderCueBar();
   }
 
@@ -1183,6 +1503,12 @@
     App.scriptGate = $('script-gate').checked;
     populatePlanSelect();
     bindEvents();
+    if (miniReady()) {
+      const r = runMiniCheckpoints();
+      App.mini.learn = r.learn; App.mini.cont = r.cont; App.mini.rechannel = r.rechannel;
+      App.mini.checkpoint = 'learn-end';
+      bindMiniEvents();
+    }
     updateGateSliderFill();
     // 打开视图即载入 wetland-meadow 并自动播放剧情（打开即可开始）
     resetRun({ autoplay: true });

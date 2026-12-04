@@ -1,0 +1,598 @@
+{
+  "schema": "wetland-mini-annotations/v1",
+  "scenarioId": "mini-equal-level",
+  "generatedBy": "tools/annotate-mini.mjs（人工核对后固化的区域积水剖面标注）",
+  "note": "小样参数全部取自 wetland-meadow 的 mw_c（A）/ uw_a（B）真实地块；床面统一 1.30 m 只为让“同一水位”=“同一水面高程”。",
+  "sourceParams": {
+    "A": {
+      "realCell": "mw_c",
+      "realName": "低洼草甸·闸前块",
+      "area": 120,
+      "bed": 1.3,
+      "capDepth": 0.24,
+      "capVolume": 28.799999999999997,
+      "tolDepth": 0.15,
+      "tolDays": 3,
+      "regrowDays": 5,
+      "vegetation": "草甸·禾草"
+    },
+    "B": {
+      "realCell": "uw_a",
+      "realName": "上游湿地·高埠块",
+      "area": 80,
+      "bed": 1.3,
+      "capDepth": 0.4,
+      "capVolume": 32,
+      "tolDepth": 0.29,
+      "tolDays": 18,
+      "regrowDays": 6,
+      "vegetation": "湿地芦苇群落"
+    }
+  },
+  "labels": [
+    "学习段（d0-9，制造不同淹水历程）",
+    "接续段（d10-19，同一场雨对照蓄水）"
+  ],
+  "checkpoints": [
+    {
+      "key": "learn-mid",
+      "day": 4,
+      "title": "学习段第 4 天（A 已受淹 4 天，B 未受淹）",
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.24,
+          "surface": 1.54,
+          "volume": 28.8,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.24,
+          "effectiveCapVolume": 28.8,
+          "rim": 1.54,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 4,
+          "totalFloodDays": 4,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 1
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ]
+    },
+    {
+      "key": "learn-end",
+      "day": 10,
+      "title": "学习段末 d10：两地水位恰好相同（0.18 m）",
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.179999,
+          "surface": 1.479999,
+          "volume": 21.6,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ],
+      "archive": {
+        "schema": "wetland-archive/v1",
+        "scenarioId": "mini-equal-level",
+        "day": 10,
+        "gateOpening": 1,
+        "V": {
+          "A": 21.59983509859656,
+          "B": 14.399999999999999
+        },
+        "veg": {
+          "A": {
+            "state": "switched",
+            "floodDays": 10,
+            "episodeMaxFlood": 0,
+            "dryDays": 0,
+            "maxDepth": 0.23999999999999996,
+            "firstOverDay": 0,
+            "crossAboveDay": 0,
+            "recedeDay": null,
+            "switchedDay": 2,
+            "recoverStartDay": null,
+            "recoveredDay": null,
+            "switchCount": 1
+          },
+          "B": {
+            "state": "good",
+            "floodDays": 0,
+            "episodeMaxFlood": 0,
+            "dryDays": 0,
+            "maxDepth": 0,
+            "firstOverDay": null,
+            "crossAboveDay": null,
+            "recedeDay": null,
+            "switchedDay": null,
+            "recoverStartDay": null,
+            "recoveredDay": null,
+            "switchCount": 0
+          }
+        },
+        "flood": {
+          "A": {
+            "submerged": true,
+            "continuousDays": 10,
+            "startedDay": 0,
+            "totalFloodDays": 10,
+            "soakIntervals": []
+          },
+          "B": {
+            "submerged": false,
+            "continuousDays": 0,
+            "startedDay": null,
+            "totalFloodDays": 0,
+            "soakIntervals": []
+          }
+        },
+        "storageFactors": {
+          "A": 0.82,
+          "B": 1
+        },
+        "ledger": {
+          "rainIn": 48,
+          "evapOut": 0,
+          "gateOut": 7.20016490140344,
+          "overtopOut": 40.8,
+          "seepGross": 0,
+          "spillGross": 40.8,
+          "maxResidual": 7.105427357601002e-15
+        },
+        "label": "学习段末 d10（两地水位相同）"
+      }
+    },
+    {
+      "key": "continue",
+      "day": 20,
+      "title": "接续段 d20：同一场雨之后（差异只来自植被替换）",
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.126803,
+          "surface": 1.426803,
+          "volume": 15.216,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 0,
+          "totalFloodDays": 17,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "recovering",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.48,
+          "surface": 1.78,
+          "volume": 38.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "stress",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ]
+    },
+    {
+      "key": "rechannel",
+      "day": 10,
+      "title": "撤销改渠：恢复只淋 A（与学习段逐日同输入）",
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.179999,
+          "surface": 1.479999,
+          "volume": 21.6,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ]
+    }
+  ],
+  "soakIntervals": [
+    {
+      "cell": "A",
+      "intervals": [],
+      "totalFloodDays": 10,
+      "continuousDaysAtLearnEnd": 10
+    },
+    {
+      "cell": "B",
+      "intervals": [],
+      "totalFloodDays": 0,
+      "continuousDaysAtLearnEnd": 0
+    }
+  ],
+  "attribution": {
+    "depthDifferenceM": 0.353197,
+    "surfaceDifferenceM": 0.353197,
+    "explanation": "接续段两地收到完全相同的降雨；学习段只有 A 连续受淹超过 tolDays，根系失活并在季边界提交下季蓄水系数 0.82。同一场雨后 A 的有效蓄洪容量更小，先蓄满（OOB 计为漫溢），多余水量出界，因此 B 水位更高。差额来自“哪一次植被替换”（A 的 switchedDay）而不是本轮雨量。",
+    "vegetationReplacement": {
+      "cell": "A",
+      "switchedDay": 2,
+      "thresholdDays": 3,
+      "rootSurvival": "lost",
+      "factor": 0.82,
+      "effectiveCapVolumeA": 23.616,
+      "nominalCapVolumeA": 28.799999999999997,
+      "capacityLossVolume": 5.184
+    },
+    "nextRainSameInput": true,
+    "ledgerCheck": 0,
+    "continueDays": 10,
+    "dailyLevels": [
+      {
+        "day": 10,
+        "rainMm": 150,
+        "A": 0.1968,
+        "B": 0.33,
+        "difference": 0.1332
+      },
+      {
+        "day": 11,
+        "rainMm": 150,
+        "A": 0.1968,
+        "B": 0.48,
+        "difference": 0.2832
+      },
+      {
+        "day": 12,
+        "rainMm": 0,
+        "A": 0.187214,
+        "B": 0.48,
+        "difference": 0.292786
+      },
+      {
+        "day": 13,
+        "rainMm": 0,
+        "A": 0.177866,
+        "B": 0.48,
+        "difference": 0.302134
+      },
+      {
+        "day": 14,
+        "rainMm": 0,
+        "A": 0.168758,
+        "B": 0.48,
+        "difference": 0.311242
+      },
+      {
+        "day": 15,
+        "rainMm": 0,
+        "A": 0.159889,
+        "B": 0.48,
+        "difference": 0.320111
+      },
+      {
+        "day": 16,
+        "rainMm": 0,
+        "A": 0.151259,
+        "B": 0.48,
+        "difference": 0.328741
+      },
+      {
+        "day": 17,
+        "rainMm": 0,
+        "A": 0.142868,
+        "B": 0.48,
+        "difference": 0.337132
+      },
+      {
+        "day": 18,
+        "rainMm": 0,
+        "A": 0.134716,
+        "B": 0.48,
+        "difference": 0.345284
+      },
+      {
+        "day": 19,
+        "rainMm": 0,
+        "A": 0.126803,
+        "B": 0.48,
+        "difference": 0.353197
+      }
+    ]
+  },
+  "controls": {
+    "rechannel": {
+      "label": "撤销改渠：恢复只淋 A（history 雨型）",
+      "planId": "history",
+      "noDrain": false,
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.179999,
+          "surface": 1.479999,
+          "volume": 21.6,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ],
+      "day": 10
+    },
+    "no-drain": {
+      "label": "不排水：gate=0 学习段",
+      "planId": "history",
+      "noDrain": true,
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.24,
+          "surface": 1.54,
+          "volume": 28.8,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ],
+      "day": 10
+    },
+    "rechannel-again": {
+      "label": "撤销改渠后再次只淋 A（重演）",
+      "planId": "rechannel",
+      "noDrain": false,
+      "profile": [
+        {
+          "id": "A",
+          "index": 0,
+          "bed": 1.3,
+          "area": 120,
+          "depth": 0.179999,
+          "surface": 1.479999,
+          "volume": 21.6,
+          "capDepth": 0.24,
+          "effectiveCapDepth": 0.1968,
+          "effectiveCapVolume": 23.616,
+          "rim": 1.4968,
+          "tolDepth": 0.15,
+          "tolSurface": 1.45,
+          "tolDays": 3,
+          "continuousDays": 10,
+          "totalFloodDays": 10,
+          "switchedDay": 2,
+          "recoveredDay": null,
+          "vegState": "switched",
+          "rootSurvival": "lost",
+          "storageFactor": 0.82
+        },
+        {
+          "id": "B",
+          "index": 1,
+          "bed": 1.3,
+          "area": 80,
+          "depth": 0.18,
+          "surface": 1.48,
+          "volume": 14.4,
+          "capDepth": 0.4,
+          "effectiveCapDepth": 0.4,
+          "effectiveCapVolume": 32,
+          "rim": 1.7,
+          "tolDepth": 0.29,
+          "tolSurface": 1.59,
+          "tolDays": 18,
+          "continuousDays": 0,
+          "totalFloodDays": 0,
+          "switchedDay": null,
+          "recoveredDay": null,
+          "vegState": "good",
+          "rootSurvival": "alive",
+          "storageFactor": 1
+        }
+      ],
+      "day": 10
+    }
+  },
+  "assertions": {
+    "equalEndpointDepth": true,
+    "equalEndpointSurface": true,
+    "differentSoakDays": true,
+    "onlyAReplaced": true,
+    "nextRainDiffersByCapacity": true,
+    "rechannelReplays": true,
+    "noDrainNotEqual": true,
+    "waterBalanceOk": true
+  }
+}
