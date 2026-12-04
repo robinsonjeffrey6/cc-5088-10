@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>湿地水位项目 · 上游湿地与低洼草甸</title>
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .home-toplink { position: absolute; top: 18px; right: 26px; color: #d9f2e8; font-size: 13px; }
+    .home-hero { position: relative; }
+    .home-hero .home-toplink { position: static; display: inline-block; margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <div class="home-wrap">
+    <header class="home-hero">
+      <h1>湿地水位项目：蓄洪容量 × 植被耐淹阈值的联动关卡</h1>
+      <p>把<b>上游湿地</b>（3 块）与<b>低洼草甸</b>（3 块）缩到少量 6 个地块，在同一地形上用连续水量账核对降雨、储水、容量溢流、侧向交换、蒸发与闸板出流；淹水时长驱动植被状态切换，逐季剖面解释“后续季节哪片植被先恢复”。</p>
+      <p>核心仿真 <code>js/wetland-core.js</code> 同时被浏览器视图与 Node 自动化断言共用；另有刻意独立编写的粗模型 <code>js/reference-profile.js</code> 为区域积水剖面提供独立参照。</p>
+      <div class="hero-actions">
+        <a class="hero-btn primary" href="ecology.html">进入生态关卡视图 →</a>
+        <a class="hero-btn ghost" href="ecology.html#accept-profile">直接看验收区域 A · 区域积水剖面</a>
+      </div>
+      <div>
+        <a class="home-toplink" href="ecology.html">ecology.html（场景 wetland-meadow 打开即自动载入并播放剧情）</a>
+      </div>
+    </header>
+
+    <section class="home-grid">
+      <div class="home-card">
+        <h2>① 怎样打开生态关卡视图并载入场景</h2>
+        <p>场景 <code>wetland-meadow</code>（<code>scenarios/wetland-meadow.json</code>）已打包进 <code>js/scenario-data.js</code>，所以有三种打开方式：</p>
+        <ol>
+          <li><span class="step-num">1</span><b>推荐：零依赖本地服务器</b>——在项目根目录 <code>/workspace</code> 运行：
+            <div class="code-block">npm start
+# 等价于 node tools/serve.mjs（默认 127.0.0.1:8080）</div>
+            然后浏览器打开 <a href="http://127.0.0.1:8080/ecology.html" target="_blank" rel="noopener">http://127.0.0.1:8080/ecology.html</a>。
+          </li>
+          <li><span class="step-num">2</span>或用 Python 静态服务：
+            <div class="code-block">python3 -m http.server 8080
+# 再打开 http://127.0.0.1:8080/ecology.html</div>
+          </li>
+          <li><span class="step-num">3</span><b>直接双击</b> <code>ecology.html</code> 以 <code>file://</code> 打开也可以——所有数据与脚本都是本地文件，无需构建、无需联网。</li>
+        </ol>
+        <p>打开 <a href="ecology.html">ecology.html</a> 后会<b>自动载入 wetland-meadow 场景</b>并以剧情雨型（guided）自动播放：d11 上下游锚点同日过阈、d12 上游口块溢流、d13 停雨、d14 自动拉动闸板。也可以点“载入/重置场景”归零重来。</p>
+      </div>
+
+      <div class="home-card">
+        <h2>② 验收时看哪里（界面锚点）</h2>
+        <ul class="checklist">
+          <li><a class="accept-map-link" href="ecology.html#accept-profile">验收区域 A · 区域积水剖面</a>（<code>#accept-profile</code>）：六地块沿程床面阶梯、水体、蓄洪容量线、各地块耐淹阈值线、独立参照虚线、逐季标签与读数表。</li>
+          <li><a class="accept-map-link" href="ecology.html#accept-ledger">验收区域 C · 连续水量账</a>（<code>#accept-ledger</code>）：降雨/蒸发/闸排/漫溢/期末储量卡片、逐日记账与日残差、闭合徽标。</li>
+          <li><a class="accept-map-link" href="ecology.html#accept-habitat">逐季栖地条件回看</a>（<code>#accept-habitat</code>）：阈值、超阈天数、植被状态/切换/恢复日与事件时间轴。</li>
+          <li><a class="accept-map-link" href="ecology.html#accept-compare">验收区域 B · 并排核对</a>（<code>#accept-compare</code>）：练习场景单因素对照（只改 <code>gate.opening</code>）与短雨/长雨对照按钮。</li>
+          <li>左侧“地形与地块视图”中的<b>出口闸板</b>随“拉动闸板”滑块与剧情自动拉闸同步升降，且开度进入真实水量计算。</li>
+        </ul>
+      </div>
+
+      <div class="home-card">
+        <h2>③ 项目里已经建立的独立断言</h2>
+        <p>不用打开界面也能复核全部数值行为（Node ≥ 18，零第三方依赖）：</p>
+        <div class="code-block">npm test
+# 等价于 node --test tests/*.test.mjs</div>
+        <ul>
+          <li><code>tests/wetland.test.mjs</code>：12 组仿真断言——场景结构、七组运行逐日水量账与全局恒等式、d11 上下游同日过阈、d12 溢流点切段与链式传导、淹水计时三方一致、恢复顺序、短涨退潮、短/长雨对照、单因素 gate 对照、两种求解器等价、独立参照与黄金 JSON 同源、三个手算迷你用例。</li>
+          <li><code>tests/project-contract.test.mjs</code>：3 项契约断言——首页说明、ecology.html 验收标记/脚本装载/控件 id、交付文件齐备。<b>整套 <code>npm test</code> 共 15 项，当前 15/15 通过。</b></li>
+          <li>诊断输出：<div class="code-block">node tools/tune.mjs</div> 打印剧情逐日剖面、练习对照、短涨退潮与求解器一致性。</li>
+        </ul>
+      </div>
+
+      <div class="home-card">
+        <h2>④ 这一版实现了什么</h2>
+        <div class="flow-strip">
+          <span class="flow-chip">6 地块：上游湿地 3 + 低洼草甸 3</span>
+          <span class="flow-chip">步进 12 微步 / 溢流点切段</span>
+          <span class="flow-chip">保守水量账（残差 ~1e-13）</span>
+        </div>
+        <div class="flow-strip" style="margin-top:8px">
+          <span class="flow-chip green">降雨 · 蒸发限幅</span>
+          <span class="flow-chip green">闸板水头出流</span>
+          <span class="flow-chip green">容量溢流链式传导</span>
+          <span class="flow-chip green">邻接侧向 seep 交换</span>
+        </div>
+        <div class="flow-strip" style="margin-top:8px">
+          <span class="flow-chip amber">淹水天数 → 植被切换</span>
+          <span class="flow-chip amber">退水后恢复计时</span>
+          <span class="flow-chip">4 季快照逐季回看</span>
+          <span class="flow-chip">独立参照 + 黄金冻结</span>
+        </div>
+        <p style="margin-bottom:0;margin-top:10px">关键标定结论：剧情序列下恢复顺序为 <b>mw_c → uw_a → mw_b → uw_b → uw_c → mw_a</b>（闸前块 d21 最早恢复）；练习中只把闸板从落下改为全开，mw_c 超阈 81 → 0 天、草甸最晚恢复 d97 → d36。</p>
+      </div>
+    </section>
+
+    <footer class="footer" style="margin-left:0;margin-right:0">
+      <span>湿地水位项目 · 纯静态零依赖（原生 HTML/CSS/JS + 内联 SVG）· 场景：wetland-meadow v1.0.0</span>
+      <span><a href="ecology.html">打开生态关卡视图</a> ｜ <a href="scenarios/wetland-meadow.json">场景 JSON</a> ｜ <a href="scenarios/reference-profile.json">独立参照黄金 JSON</a></span>
+    </footer>
+  </div>
+</body>
+</html>

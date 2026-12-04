@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>湿地水位 · 生态关卡视图（wetland-meadow）</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">湿地</div>
+      <div>
+        <h1>湿地水位 · 生态关卡视图</h1>
+        <p class="subtitle">上游湿地（3 块）× 低洼草甸（3 块）｜蓄洪容量 × 植被耐淹阈值｜连续水量账</p>
+      </div>
+    </div>
+    <nav class="topnav">
+      <a href="index.html">← 项目首页</a>
+      <a href="#accept-profile">验收区域 A · 积水剖面</a>
+      <a href="#accept-ledger">水量账</a>
+      <a href="#accept-habitat">栖地条件</a>
+      <a href="#accept-compare">并排对照</a>
+    </nav>
+  </header>
+
+  <div class="scenario-banner">
+    <span class="badge-scene" id="scenario-title">场景载入中…</span>
+    <span class="banner-note" id="story-hint">正在装载 wetland-meadow 场景（6 地块 / 120 天 / 4 季）。</span>
+    <span class="banner-meta">
+      场景文件 <a href="scenarios/wetland-meadow.json" target="_blank" rel="noopener">scenarios/wetland-meadow.json</a>
+      ｜独立参照 <a href="scenarios/reference-profile.json" target="_blank" rel="noopener">reference-profile.json</a>
+    </span>
+  </div>
+
+  <section class="panel controlbar" aria-label="播放与求解控制">
+    <div class="ctrl-group">
+      <button id="btn-load" class="btn" type="button" title="重新载入 wetland-meadow 并归零">↺ 载入/重置场景</button>
+      <button id="btn-play" class="btn btn-play" type="button">▶ 播放雨季</button>
+      <button id="btn-pause" class="btn" type="button">⏸ 暂停</button>
+      <button id="btn-step" class="btn" type="button">⏭ 单步一天</button>
+    </div>
+    <div class="ctrl-group">
+      <label>雨型
+        <select id="plan-select" aria-label="选择降雨计划"></select>
+      </label>
+      <label>数值方式
+        <select id="solver-select" aria-label="求解方式">
+          <option value="step">固定步进（每日 12 微步）</option>
+          <option value="segment">溢流点切段（自适应）</option>
+        </select>
+      </label>
+      <label>播放速度
+        <select id="speed-select" aria-label="播放速度">
+          <option value="1">1×（约 0.7s/天）</option>
+          <option value="4" selected>4×（约 0.18s/天）</option>
+          <option value="12">12×（约 0.06s/天）</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="script-gate" checked> 剧情自动拉闸</label>
+    </div>
+    <div class="ctrl-group gate-group">
+      <div class="gate-control">
+        <span class="gate-label" title="拖动闸板 = 直接设置出口闸板开度，接入同一仿真处理逻辑">拉动闸板</span>
+        <input type="range" id="gate-slider" min="0" max="100" value="0" step="1" aria-label="出口闸板开度（0 落下，100 拉起全开）">
+        <span id="gate-value" class="gate-value">0%</span>
+      </div>
+      <div class="preset-buttons">
+        <button id="preset-guided" class="btn btn-ghost" type="button">预设：分段长雨 · 上下游同阈</button>
+        <button id="preset-short" class="btn btn-ghost" type="button">预设：短涨水 · 立刻退潮</button>
+      </div>
+    </div>
+    <div id="cue-bar" class="cue-bar" role="status" hidden></div>
+  </section>
+
+  <main class="layout">
+    <div class="col-left">
+      <section class="panel" id="panel-map">
+        <div class="panel-head">
+          <h2>地形与地块视图</h2>
+          <span class="panel-tag">点击地块查看栖地条件</span>
+        </div>
+        <div class="svg-wrap">
+          <svg id="map-svg" viewBox="0 0 760 330" role="img" aria-label="上游湿地与低洼草甸六地块平面图，含出口闸板"></svg>
+        </div>
+        <div id="cell-detail" class="cell-detail"></div>
+      </section>
+
+      <section class="panel panel-accept" id="accept-ledger" data-accept="ledger">
+        <div class="accept-ribbon">验收区域 C · 连续水量账（逐笔核对）</div>
+        <div class="panel-head">
+          <h2>连续水量账</h2>
+          <span class="balance-badge balance-ok" id="ledger-badge">平衡核对中…</span>
+        </div>
+        <div class="ledger-cards" id="ledger-cards"></div>
+        <div class="table-wrap ledger-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>天</th><th>降雨 mm</th><th>蒸发 mm</th><th>闸开度</th>
+                <th>日降雨 m³</th><th>日蒸发 m³</th><th>闸排 m³</th><th>漫溢出界 m³</th>
+                <th>期末储量 m³</th><th>日残差 m³</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body"></tbody>
+          </table>
+        </div>
+        <p class="ref-note">恒等式：期末储量 = 期初储量 + 降雨 − 蒸发 − 闸排 − 漫溢出界；地块间储水/溢流/侧向交换在内部抵消。残差由仿真核心逐日记录。</p>
+      </section>
+    </div>
+
+    <div class="col-right">
+      <section class="panel panel-accept" id="accept-profile" data-accept="profile">
+        <div class="accept-ribbon">验收区域 A · 区域积水剖面（验收必看）</div>
+        <div class="panel-head">
+          <h2>区域积水剖面<span class="h2-sub">上游湿地 3 块 → 低洼草甸 3 块（沿程床面 / 水面 / 容量线 / 耐淹阈值）</span></h2>
+          <div class="profile-tools" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <div class="season-tabs" id="season-tabs" role="tablist" aria-label="逐季剖面"></div>
+            <label class="check"><input type="checkbox" id="ref-toggle" checked> 独立参照</label>
+            <button id="btn-export-profile" class="btn btn-mini" type="button">导出剖面 JSON</button>
+          </div>
+        </div>
+        <div class="svg-wrap">
+          <svg id="profile-svg" viewBox="0 0 920 440" role="img" aria-label="六个地块的区域积水剖面图，含床面、水面、蓄洪容量线、植被耐淹阈值与独立参照虚线"></svg>
+        </div>
+        <div class="legend" id="profile-legend"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>地块</th><th>分区</th><th>床面 m</th><th>水深 m</th><th>容量水深 m</th>
+                <th>峰值水深 m</th><th>耐淹阈值 m</th><th>超阈天数</th><th>植被状态</th>
+              </tr>
+            </thead>
+            <tbody id="profile-table-body"></tbody>
+          </table>
+        </div>
+        <p class="ref-note" id="ref-note"></p>
+      </section>
+
+      <section class="panel" id="accept-habitat" data-accept="habitat">
+        <div class="panel-head">
+          <h2>逐季栖地条件回看</h2>
+          <span class="panel-tag" id="habitat-season-tag">实时</span>
+        </div>
+        <div id="habitat-body" class="habitat-grid"></div>
+        <div class="veg-timeline" id="veg-timeline"></div>
+      </section>
+    </div>
+  </main>
+
+  <section class="panel panel-compare" id="accept-compare" data-accept="compare">
+    <div class="accept-ribbon ribbon-blue">验收区域 B · 并排核对（单因素对照 / 雨型对照）</div>
+    <h2>并排核对当次结果</h2>
+    <div class="compare-tabs" role="tablist">
+      <button id="tab-practice" class="tab active" type="button" role="tab">练习场景：只改 gate.opening 一处输入</button>
+      <button id="tab-rain" class="tab" type="button" role="tab">同一地形：一次短降雨 vs 分段长雨</button>
+    </div>
+
+    <div id="compare-practice" class="compare-pane active">
+      <p class="compare-desc" id="practice-desc"></p>
+      <div class="compare-actions">
+        <button id="btn-compare-practice" class="btn btn-primary" type="button">运行并排核对（基线闸板落下 0% ｜ 唯一改动：拉起全开 100%）</button>
+        <span class="diff-line" id="practice-diff-line"></span>
+      </div>
+      <div id="compare-practice-result" class="compare-result">
+        <p class="ref-note">点击按钮后，将在同一 guided 雨型、同一地形上并排运行两次，逐指标核对水量账与植被时序。</p>
+      </div>
+    </div>
+
+    <div id="compare-rain" class="compare-pane">
+      <p class="compare-desc">同一地形、闸板条件一致（闸板落下），分别输入一次短降雨（short：2 天 × 90 mm）与分段长雨（long：三段），对照峰值水深与淹没时长。</p>
+      <div class="compare-actions">
+        <button id="btn-compare-rain" class="btn btn-primary" type="button">运行雨型对照</button>
+      </div>
+      <div id="compare-rain-result" class="compare-result">
+        <p class="ref-note">点击按钮后输出两组逐日仿真的峰值、超阈天数、切换次数与叠加剖面对照。</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <span>湿地水位项目 · 原生 HTML/CSS/JS 零依赖 · 浏览器与 Node 测试共用 <code>js/wetland-core.js</code> 同一仿真逻辑</span>
+    <span><a href="index.html">返回项目首页</a> ｜ 独立断言 <code>npm test</code> ｜ 诊断 <code>node tools/tune.mjs</code></span>
+  </footer>
+
+  <script src="js/wetland-core.js"></script>
+  <script src="js/reference-profile.js"></script>
+  <script src="js/scenario-data.js"></script>
+  <script src="js/reference-data.js"></script>
+  <script src="js/ecology-app.js"></script>
+</body>
+</html>
